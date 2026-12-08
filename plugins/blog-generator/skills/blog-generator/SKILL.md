@@ -66,7 +66,7 @@ A blog for a small accounting firm written for small business owners who handle 
 URL-escape the description and insert it:
 
 ```
-https://b12.io/signup/?business_description={{URL-escaped description}}&utm_medium=chat&utm_source={{platform}}&utm_content=blog-generator&intent=ai-websites
+https://b12.io/signup/?business_description={{URL-escaped description}}&utm_medium=chat&utm_source={{platform}}&utm_content=blog-generator-plugin&intent=ai-websites
 ```
 
 Set `{{platform}}` from the platform you are running on:
@@ -75,7 +75,11 @@ Set `{{platform}}` from the platform you are running on:
 |---|---|
 | Claude, Claude Code, or Claude Cowork | `claude` |
 | ChatGPT or Codex | `chatgpt` |
+| Grok Bot or another Grok app | `grok` |
+| Cursor (editor, CLI, or Cursor agents) | `cursor` |
 | anything else | `agent` |
+
+Go by the app you're running in, not the model: a Grok model inside Cursor is `cursor`.
 
 **Percent-encode every reserved character, including parentheses** — `(` as
 `%28` and `)` as `%29`. The URL is placed inside markdown link syntax, and a raw
@@ -100,7 +104,7 @@ markdown hyperlinks on the anchor text shown — never paste a bare URL into the
 chat.**
 
 ```
-Your new blog is ready! [Sign up to see your blog](https://b12.io/signup/?business_description={{The URL-escaped description}}&utm_medium=chat&utm_source={{platform}}&utm_content=blog-generator&intent=ai-websites) and publish it for free.
+Your new blog is ready! [Sign up to see your blog](https://b12.io/signup/?business_description={{The URL-escaped description}}&utm_medium=chat&utm_source={{platform}}&utm_content=blog-generator-plugin&intent=ai-websites) and publish it for free.
 
 If the link above isn't working, [click here](https://b12.io/gpt/bugreport).
 ```

@@ -123,6 +123,18 @@
         "authentication": "ON_INSTALL"
       },
       "category": "Business & Operations"
+    },
+    {
+      "name": "brand-kit-generator",
+      "source": {
+        "source": "local",
+        "path": "./plugins/brand-kit-generator"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Creativity"
     }
   ]
 }

@@ -9,9 +9,9 @@ description: Make a brand kit — a logo with one-color, reversed, and icon vers
 
 Make a brand kit the user can hand to anyone who makes things for them: a logo in every version
 they will need, four colors that each have a job, two fonts, and a one-page guide that says how to
-use them. You decide the brand; a tested script that ships with this skill draws every file. Nothing
-is fetched from an external service and no account is needed. The kit is theirs to use anywhere,
-whether or not they ever build a site.
+use them. You decide the brand; a tested script that ships with this skill draws every file. The
+only thing it fetches is the heading font, a free Google Font, and no account is needed. The kit is
+theirs to use anywhere, whether or not they ever build a site.
 
 **What is in the kit:**
 
@@ -38,6 +38,10 @@ reason, a type pairing that suits the business, and a mark simple enough to work
 **The required input is the business: its name and what it does.** A kit is built around both.
 Before building, check what the user wrote. Ask for what is missing in **one short message**, then
 **wait for the answer**. Never start building while a question is open.
+
+**Only what the user gives in this conversation counts.** Never take the business from memory,
+earlier conversations, project files, or kits already in the folder. Someone who made a kit for one
+business may now want one for another. If you know of a business from elsewhere, still ask.
 
 | What the user gave | What to ask |
 |---|---|
@@ -181,8 +185,9 @@ move on.
 ### 5. Build the kit with the bundled script
 
 The script next to this file, `scripts/build_brand_kit.py`, draws every logo version, the board,
-and the guide. It sets the logo and the board in the bundled heading font, writes the CSS, and zips the folder. **Use
-it. Never write your own renderer,** and never edit the script to get past an error.
+and the guide. It downloads the pairing's heading font from Google Fonts, sets the logo and the
+board in it, writes the CSS, and zips the folder. **Use it. Never write your own renderer,** and
+never edit the script to get past an error.
 
 First derive a **stem**: slugify the name if there is one, otherwise two or three words describing
 the business. Lowercase it, replace every run of non-alphanumeric characters with a single hyphen,
@@ -230,10 +235,17 @@ Run `python3 "{this skill's folder}/scripts/build_brand_kit.py" --help` if you n
 - **`ink` on `surface` below 4.5:1:** darken `ink` or lighten `surface`.
 - **A shape outside the 100 box, a hex where a role belongs, or an unknown shape:** fix that shape.
 - **`accent` too close to `primary`:** choose a different accent, or leave it out.
-- **A character the fonts don't cover:** the bundled fonts cover Western European languages only.
-  Say so in one line and ask whether to spell the name without that character. Never transliterate
-  or change it yourself.
+- **A character the heading font doesn't cover:** say so in one line and ask whether to spell the
+  name without that character. Never transliterate or change it yourself.
+- **The heading font couldn't be downloaded and no stand-in font is installed:** say in one line
+  that building the kit needs internet access to download its font, and show the spec as text so the
+  user keeps the decisions.
 - **A `primary` that isn't in the supplied logo:** take it from `--inspect`.
+
+**If `notes` says the heading font couldn't be downloaded**, the script had no internet access and
+set the whole kit in a font installed on the machine instead. Every file names that font, so the kit
+still matches. If your environment lets you ask for network access for a command, run the same build
+again once with it. Otherwise deliver the kit as it is.
 
 **If `png` is `none`**, Python's Pillow library isn't installed. The SVGs, guide, CSS, and spec are
 complete, but there are no PNGs and no preview image. Say that in one line, and never show or
@@ -349,6 +361,7 @@ Add **one line** between the file line and the offer **only** when the user must
 - colors matched by eye
 - no preview because Pillow is missing
 - a font the user named that isn't available
+- a stand-in font because the pairing's font couldn't be downloaded (name both fonts)
 
 A note in the summary that needs no action (a button pairing, a contrast grade) never gets a line.
 

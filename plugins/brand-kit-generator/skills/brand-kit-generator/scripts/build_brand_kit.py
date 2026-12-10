@@ -57,9 +57,10 @@ Spec shape:
     second color) - the script refuses a primary that is not in the logo.
   * wordmark.case: as-is, upper or lower. tracking: -0.05 to 0.3 em.
 
-Type pairings (heading / body), all free Google Fonts under the OFL. Only the
-heading font ships with this script (it sets the logo and the board); the body
-font is named in the guide and colors.css and loads from Google Fonts there:
+Type pairings (heading / body), all free Google Fonts under the OFL. No font
+ships with this script. The heading font (it sets the logo and the board) is
+downloaded from Google Fonts at build time; the body font is named in the guide
+and colors.css and loads from Google Fonts there:
 
   warm       Fraunces SemiBold / Figtree         food, crafts, local shops, cafes
   elegant    Cormorant Garamond SemiBold / Manrope    beauty, weddings, boutiques, hospitality
@@ -78,10 +79,13 @@ Rules the script enforces, so the spec never has to:
     body text, 3:1+ large text and graphics, below that decoration only. The
     button pairing (text on primary, or primary-free if nothing passes) is
     chosen here. Do no contrast arithmetic yourself.
-  * Text is set in the bundled heading font and written into the SVGs as
-    outlines, so the logo looks the same in every app and in every PNG. The
-    fonts cover Western European languages; a character outside them is an
-    error.
+  * Text is set in the heading font and written into the SVGs as outlines, so
+    the logo looks the same in every app and in every PNG. A character the
+    font doesn't cover is an error.
+  * If the heading font can't be downloaded (no internet access), an installed
+    font of the same kind stands in (Times New Roman, Arial, Arial Black,
+    Liberation or DejaVu), every file names it, and "notes" says so. With neither, the
+    script exits with an error.
   * Unknown pairing, missing role, unknown shape or role name, a shape outside
     the 100 box: an error naming the field.
 
@@ -100,32 +104,33 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
+import urllib.request
 import zipfile
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FONT_DIR = os.path.join(HERE, "fonts")
 ROLES = ("primary", "ink", "surface", "accent")
 SHAPES = ("circle", "ellipse", "rect", "polygon", "line", "letter")
 MAX_SHAPES = 6
 SS = 2                      # Pillow supersampling for antialiased shapes
 
 TYPE = {
-    "warm":      (("Fraunces", "Fraunces-SemiBold.ttf", 600, "SemiBold", "Georgia, serif"),
+    "warm":      (("Fraunces", None, 600, "SemiBold", "Georgia, serif"),
                   ("Figtree", None, 400, "Regular", "Helvetica, Arial, sans-serif")),
-    "elegant":   (("Cormorant Garamond", "CormorantGaramond-SemiBold.ttf", 600, "SemiBold", "Garamond, Georgia, serif"),
+    "elegant":   (("Cormorant Garamond", None, 600, "SemiBold", "Garamond, Georgia, serif"),
                   ("Manrope", None, 400, "Regular", "Helvetica, Arial, sans-serif")),
-    "editorial": (("Instrument Serif", "InstrumentSerif-Regular.ttf", 400, "Regular", "Georgia, serif"),
+    "editorial": (("Instrument Serif", None, 400, "Regular", "Georgia, serif"),
                   ("Inter", None, 400, "Regular", "Helvetica, Arial, sans-serif")),
-    "tech":      (("Space Grotesk", "SpaceGrotesk-Bold.ttf", 700, "Bold", "Helvetica, Arial, sans-serif"),
+    "tech":      (("Space Grotesk", None, 700, "Bold", "Helvetica, Arial, sans-serif"),
                   ("Inter", None, 400, "Regular", "Helvetica, Arial, sans-serif")),
-    "bold":      (("Archivo Black", "ArchivoBlack-Regular.ttf", 400, "Regular", "'Arial Black', Arial, sans-serif"),
+    "bold":      (("Archivo Black", None, 400, "Regular", "'Arial Black', Arial, sans-serif"),
                   ("Work Sans", None, 400, "Regular", "Helvetica, Arial, sans-serif")),
-    "friendly":  (("Poppins", "Poppins-SemiBold.ttf", 600, "SemiBold", "Helvetica, Arial, sans-serif"),
+    "friendly":  (("Poppins", None, 600, "SemiBold", "Helvetica, Arial, sans-serif"),
                   ("Newsreader", None, 400, "Regular", "Georgia, serif")),
-    "modern":    (("Outfit", "Outfit-SemiBold.ttf", 600, "SemiBold", "Helvetica, Arial, sans-serif"),
+    "modern":    (("Outfit", None, 600, "SemiBold", "Helvetica, Arial, sans-serif"),
                   ("DM Sans", None, 400, "Regular", "Helvetica, Arial, sans-serif")),
-    "classic":   (("Young Serif", "YoungSerif-Regular.ttf", 400, "Regular", "Georgia, serif"),
+    "classic":   (("Young Serif", None, 400, "Regular", "Georgia, serif"),
                   ("Figtree", None, 400, "Regular", "Helvetica, Arial, sans-serif")),
 }
 
@@ -175,17 +180,22 @@ def distance(a, b):
     return math.sqrt(sum((x - y) ** 2 for x, y in zip(rgb(a), rgb(b))))
 
 
-# --- fonts: a small TrueType reader (glyf outlines, cmap, hmtx, kern format 0) ----
+# --- fonts: a small TrueType reader (glyf outlines, cmap, hmtx, kern format 0 and
+# GPOS pair kerning, GSUB lining figures) -------------------------------------------
 
 class Font:
-    def __init__(self, path):
-        with open(path, "rb") as f:
-            self.data = d = f.read()
+    def __init__(self, path, data=None):
+        if data is None:
+            with open(path, "rb") as f:
+                data = f.read()
+        self.data = d = data
         num = struct.unpack(">H", d[4:6])[0]
         self.tables = {}
         for i in range(num):
             tag, _, off, length = struct.unpack(">4sIII", d[12 + 16 * i:28 + 16 * i])
             self.tables[tag.decode("latin-1")] = (off, length)
+        if "glyf" not in self.tables:
+            raise ValueError("not a TrueType-outline font")
         head = self.tables["head"][0]
         self.upem = struct.unpack(">H", d[head + 18:head + 20])[0]
         self.loca_long = struct.unpack(">h", d[head + 50:head + 52])[0] == 1
@@ -202,6 +212,7 @@ class Font:
                 self.cap = struct.unpack(">h", d[os2[0] + 88:os2[0] + 90])[0] or None
         self.cmap = self._cmap()
         self.kern = self._kern()
+        self.gpos = self._gpos_kern()
         self._contours = {}
         if not self.cap:
             g = self.cmap.get(ord("H"))
@@ -268,6 +279,136 @@ class Font:
                     k[(l, r)] = v
             o += length
         return k
+
+    # OpenType layout tables: only what kerning and lining figures need.
+
+    def _u16(self, o):
+        return struct.unpack(">H", self.data[o:o + 2])[0]
+
+    def _coverage(self, o):
+        """Glyph -> coverage index."""
+        fmt, n = struct.unpack(">HH", self.data[o:o + 4])
+        cov = {}
+        if fmt == 1:
+            for i in range(n):
+                cov[self._u16(o + 4 + 2 * i)] = i
+        elif fmt == 2:
+            for i in range(n):
+                s, e, idx = struct.unpack(">HHH", self.data[o + 4 + 6 * i:o + 10 + 6 * i])
+                for g in range(s, e + 1):
+                    cov[g] = idx + g - s
+        return cov
+
+    def _classdef(self, o):
+        """Glyph -> class; glyphs left out are class 0."""
+        fmt = self._u16(o)
+        cls = {}
+        if fmt == 1:
+            start, n = struct.unpack(">HH", self.data[o + 2:o + 6])
+            for i in range(n):
+                cls[start + i] = self._u16(o + 6 + 2 * i)
+        elif fmt == 2:
+            n = self._u16(o + 2)
+            for i in range(n):
+                s, e, c = struct.unpack(">HHH", self.data[o + 4 + 6 * i:o + 10 + 6 * i])
+                for g in range(s, e + 1):
+                    cls[g] = c
+        return cls
+
+    def _feature_lookups(self, table, tag):
+        """Offsets of the lookups one feature uses in GSUB or GPOS, in lookup order."""
+        t = self.tables.get(table)
+        if not t:
+            return []
+        o = t[0]
+        flist, llist = o + self._u16(o + 6), o + self._u16(o + 8)
+        idx = set()
+        for i in range(self._u16(flist)):
+            rec = flist + 2 + 6 * i
+            if self.data[rec:rec + 4] == tag.encode():
+                f = flist + self._u16(rec + 4)
+                idx.update(self._u16(f + 4 + 2 * j) for j in range(self._u16(f + 2)))
+        return [llist + self._u16(llist + 2 + 2 * li) for li in sorted(idx)]
+
+    def _subtables(self, lookup, ext_type):
+        """(lookup type, offset) of each subtable, with extension subtables unwrapped."""
+        ltype, _, n = struct.unpack(">HHH", self.data[lookup:lookup + 6])
+        out = []
+        for i in range(n):
+            st, t = lookup + self._u16(lookup + 6 + 2 * i), ltype
+            if ltype == ext_type:
+                t = self._u16(st + 2)
+                st += struct.unpack(">I", self.data[st + 4:st + 8])[0]
+            out.append((t, st))
+        return out
+
+    def _gpos_kern(self):
+        """Pair kerning from the GPOS 'kern' feature: one list of subtables per lookup."""
+        def xadv(fmt):
+            return 2 * bin(fmt & 3).count("1") if fmt & 4 else None
+
+        lookups = []
+        for lk in self._feature_lookups("GPOS", "kern"):
+            subs = []
+            for t, st in self._subtables(lk, 9):
+                if t != 2:
+                    continue
+                fmt, cov_o, vf1, vf2 = struct.unpack(">HHHH", self.data[st:st + 8])
+                cov, xo = self._coverage(st + cov_o), xadv(vf1)
+                rec = 2 * (bin(vf1).count("1") + bin(vf2).count("1"))
+                if fmt == 1:
+                    pairs = {}
+                    for g, i in cov.items():
+                        ps = st + self._u16(st + 10 + 2 * i)
+                        for j in range(self._u16(ps)):
+                            r = ps + 2 + j * (2 + rec)
+                            v = struct.unpack(">h", self.data[r + 2 + xo:r + 4 + xo])[0] if xo is not None else 0
+                            pairs[(g, self._u16(r))] = v
+                    subs.append((1, set(cov), pairs))
+                elif fmt == 2:
+                    cd1, cd2 = self._classdef(st + self._u16(st + 8)), self._classdef(st + self._u16(st + 10))
+                    n2 = self._u16(st + 14)
+                    subs.append((2, set(cov), (cd1, cd2, n2, st + 16, rec, xo)))
+            lookups.append(subs)
+        return lookups
+
+    def kerning(self, l, r):
+        """Kerning between two glyphs in font units: GPOS when the font has it, else 'kern'."""
+        if not self.gpos:
+            return self.kern.get((l, r), 0)
+        total = 0
+        for subs in self.gpos:
+            for fmt, cov, data in subs:
+                if l not in cov:
+                    continue
+                if fmt == 1:
+                    if (l, r) in data:
+                        total += data[(l, r)]
+                        break
+                    continue
+                cd1, cd2, n2, base, rec, xo = data
+                if xo is not None:
+                    a = base + (cd1.get(l, 0) * n2 + cd2.get(r, 0)) * rec + xo
+                    total += struct.unpack(">h", self.data[a:a + 2])[0]
+                break
+        return total
+
+    def lining_figures(self):
+        """Glyph -> glyph from the GSUB 'lnum' feature (single substitutions)."""
+        m = {}
+        for lk in self._feature_lookups("GSUB", "lnum"):
+            for t, st in self._subtables(lk, 7):
+                if t != 1:
+                    continue
+                fmt = self._u16(st)
+                for g, i in self._coverage(st + self._u16(st + 2)).items():
+                    if g in m:
+                        continue
+                    if fmt == 1:
+                        m[g] = (g + struct.unpack(">h", self.data[st + 4:st + 6])[0]) & 0xFFFF
+                    elif fmt == 2:
+                        m[g] = self._u16(st + 6 + 2 * i)
+        return m
 
     def advance(self, g):
         d = self.data
@@ -381,7 +522,7 @@ class Font:
         for ch in text:
             g = self.glyph(ch)
             if prev is not None:
-                x += self.kern.get((prev, g), 0) * s
+                x += self.kerning(prev, g) * s
             out.append((ch, g, x))
             x += self.advance(g) * s + tracking * size
             prev = g
@@ -426,17 +567,192 @@ class Font:
 _FONTS = {}
 
 
-def font(file):
-    if file not in _FONTS:
-        _FONTS[file] = Font(os.path.join(FONT_DIR, file))
-    return _FONTS[file]
+def font(path):
+    if path not in _FONTS:
+        _FONTS[path] = Font(path)
+    return _FONTS[path]
 
 
 def check_glyphs(text, f, field, family):
     missing = sorted({ch for ch in text if f.glyph(ch) is None})
     if missing:
-        fail(f"{field} contains {''.join(missing)!r}, which {family} does not cover (the bundled "
-             f"fonts cover Western European languages only) - check the spelling, or this kit cannot set it")
+        fail(f"{field} contains {''.join(missing)!r}, which {family} does not cover - check the "
+             f"spelling, or this kit cannot set it")
+
+
+# --- getting the heading font ------------------------------------------------------
+# No font ships with this script. The pairing's heading font is downloaded from
+# Google Fonts (free, under the SIL Open Font License) into a per-user cache. If it
+# can't be downloaded, an installed system font of the same kind stands in, and the
+# whole kit - logo, board, guide, CSS - names that font instead, so it still agrees.
+
+FONT_CACHE = os.path.join(tempfile.gettempdir(),
+                          f"b12-brand-kit-fonts-{os.getuid() if hasattr(os, 'getuid') else 'user'}")
+
+FALLBACK_KIND = {"warm": "serif-bold", "elegant": "serif-bold", "editorial": "serif", "classic": "serif",
+                 "tech": "sans-bold", "friendly": "sans-bold", "modern": "sans-bold", "bold": "black"}
+
+SYSTEM_FONTS = {   # (family, weight, style, CSS stack, file names to look for) - best first
+    "serif-bold": [("Times New Roman", 700, "Bold", "'Times New Roman', Times, serif",
+                    ("times new roman bold.ttf", "timesbd.ttf", "times_new_roman_bold.ttf")),
+                   ("Liberation Serif", 700, "Bold", "'Times New Roman', Times, serif", ("liberationserif-bold.ttf",)),
+                   ("DejaVu Serif", 700, "Bold", "'Times New Roman', Times, serif", ("dejavuserif-bold.ttf",))],
+    "serif": [("Times New Roman", 400, "Regular", "'Times New Roman', Times, serif",
+               ("times new roman.ttf", "times.ttf", "times_new_roman.ttf")),
+              ("Liberation Serif", 400, "Regular", "'Times New Roman', Times, serif", ("liberationserif-regular.ttf",)),
+              ("DejaVu Serif", 400, "Regular", "'Times New Roman', Times, serif", ("dejavuserif.ttf",))],
+    "sans-bold": [("Arial", 700, "Bold", "Helvetica, Arial, sans-serif", ("arial bold.ttf", "arialbd.ttf", "arial_bold.ttf")),
+                  ("Liberation Sans", 700, "Bold", "Helvetica, Arial, sans-serif", ("liberationsans-bold.ttf",)),
+                  ("DejaVu Sans", 700, "Bold", "Helvetica, Arial, sans-serif", ("dejavusans-bold.ttf",))],
+}
+SYSTEM_FONTS["black"] = [("Arial Black", 900, "Regular", "'Arial Black', Arial, sans-serif",
+                          ("arial black.ttf", "ariblk.ttf", "arial_black.ttf"))] + SYSTEM_FONTS["sans-bold"]
+SYSTEM_FONT_DIRS = ("/System/Library/Fonts/Supplemental", "/System/Library/Fonts", "/Library/Fonts",
+                    "~/Library/Fonts", "/usr/share/fonts", "/usr/local/share/fonts", "~/.local/share/fonts",
+                    "~/.fonts", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
+
+
+def sfnt_with_table(data, tag, new):
+    """The font file with one table replaced, offsets and checksums recomputed."""
+    num = struct.unpack(">H", data[4:6])[0]
+    recs = []
+    for i in range(num):
+        t, _, off, length = struct.unpack(">4sIII", data[12 + 16 * i:28 + 16 * i])
+        recs.append((t, new if t == tag else data[off:off + length]))
+    head, blobs = bytearray(data[:12]), bytearray()
+    start = 12 + 16 * num
+    for t, blob in recs:
+        padded = blob + b"\0" * (-len(blob) % 4)
+        cs = sum(struct.unpack(f">{len(padded) // 4}I", padded)) & 0xFFFFFFFF
+        head += struct.pack(">4sIII", t, cs, start + len(blobs), len(blob))
+        blobs += padded
+    return bytes(head + blobs)
+
+
+def cmap_table(mapping):
+    """A cmap with a Windows Unicode format 4 subtable, plus format 12 past the BMP."""
+    segs = []
+    for c, g in sorted((c, g) for c, g in mapping.items() if c < 0xFFFF):
+        if segs and c == segs[-1][1] + 1 and (g - c) & 0xFFFF == segs[-1][2]:
+            segs[-1][1] = c
+        else:
+            segs.append([c, c, (g - c) & 0xFFFF])
+    segs.append([0xFFFF, 0xFFFF, 1])
+    n = len(segs)
+    sr = 2 * (1 << (n.bit_length() - 1))
+    body = (struct.pack(">HHHH", 2 * n, sr, n.bit_length() - 1, 2 * n - sr)
+            + struct.pack(f">{n}H", *(s[1] for s in segs)) + b"\0\0"
+            + struct.pack(f">{n}H", *(s[0] for s in segs))
+            + struct.pack(f">{n}H", *(s[2] for s in segs)) + b"\0\0" * n)
+    subs = [(1, struct.pack(">HHH", 4, 6 + len(body), 0) + body)]
+    if any(c > 0xFFFF for c in mapping):
+        groups = []
+        for c, g in sorted(mapping.items()):
+            if groups and c == groups[-1][1] + 1 and g == groups[-1][2] + c - groups[-1][0]:
+                groups[-1][1] = c
+            else:
+                groups.append([c, c, g])
+        subs.append((10, struct.pack(">HHIII", 12, 0, 16 + 12 * len(groups), 0, len(groups))
+                     + b"".join(struct.pack(">III", *grp) for grp in groups)))
+    out, off = struct.pack(">HH", 0, len(subs)), 4 + 8 * len(subs)
+    blobs = b""
+    for enc, blob in subs:
+        out += struct.pack(">HHI", 3, enc, off + len(blobs))
+        blobs += blob
+    return out + blobs
+
+
+def lining_digits(data):
+    """Point the digits at the font's lining figures, so '#B08D57' never reads '#Bo8D57'."""
+    f = Font(None, data)
+    lnum, cm, changed = f.lining_figures(), dict(f.cmap), False
+    for c in range(0x30, 0x3A):
+        g = cm.get(c)
+        if g in lnum and lnum[g] != g:
+            cm[c], changed = lnum[g], True
+    return sfnt_with_table(data, b"cmap", cmap_table(cm)) if changed else data
+
+
+# Axis settings beyond weight. Fraunces has an optical-size axis; 72 is the display cut
+# the kit's logos were designed with (Google's default is wider and softer).
+GOOGLE_AXES = {"Fraunces": "opsz,wght@72,{w}"}
+
+
+def google_font(family, weight):
+    """Path to the cached TTF of a Google Fonts family, downloading it if needed; None if that fails."""
+    axes = GOOGLE_AXES.get(family, "wght@{w}").format(w=weight)
+    slug = re.sub(r"[^a-z0-9]+", "-", f"{family}-{axes}".lower()).strip("-")
+    path = os.path.join(FONT_CACHE, f"{slug}.ttf")
+    try:
+        if os.path.exists(path):
+            Font(path)
+            return path
+    except Exception:
+        pass
+    try:
+        url = f"https://fonts.googleapis.com/css2?family={family.replace(' ', '+')}:{axes}"
+        with urllib.request.urlopen(url, timeout=15) as r:
+            css = r.read().decode("utf-8", "replace")
+        m = re.search(r"url\((https://fonts\.gstatic\.com/[^)\s]+\.ttf)\)", css)
+        if not m:
+            return None
+        with urllib.request.urlopen(m.group(1), timeout=30) as r:
+            data = lining_digits(r.read())
+        if Font(None, data).glyph("A") is None:
+            return None
+        os.makedirs(FONT_CACHE, mode=0o700, exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+        return path
+    except Exception:
+        return None
+
+
+def system_font(kind):
+    """(family, path, weight, style, CSS stack) of an installed font of this kind, or None."""
+    found = {}
+    for root in SYSTEM_FONT_DIRS:
+        root = os.path.expanduser(root)
+        if not os.path.isdir(root):
+            continue
+        for dirpath, _, names in os.walk(root):
+            for name in names:
+                found.setdefault(name.lower(), os.path.join(dirpath, name))
+    for fam, weight, style, stack, names in SYSTEM_FONTS[kind]:
+        for name in names:
+            path = found.get(name)
+            if not path:
+                continue
+            try:
+                f = Font(path)
+                # Old-style figures turn hex codes into "#Bo8D57", so lining digits are required.
+                if (all(f.glyph(ch) is not None for ch in "AZaz09#")
+                        and min(f.bbox(f.glyph(d))[3] for d in "0123456789") >= 0.9 * f.cap):
+                    return (fam, path, weight, style, stack)
+            except Exception:
+                continue
+    return None
+
+
+_HEADING = {}
+
+
+def heading(kind):
+    """The pairing's heading font: (family, path, weight, style, CSS stack, from Google Fonts)."""
+    if kind not in _HEADING:
+        fam, _, weight, style, stack = TYPE[kind][0]
+        path = google_font(fam, weight)
+        if path:
+            _HEADING[kind] = (fam, path, weight, style, stack, True)
+        else:
+            alt = system_font(FALLBACK_KIND[kind])
+            if not alt:
+                fail(f"could not download the {fam} font from Google Fonts, and no fallback font "
+                     f"(Times New Roman, Arial, DejaVu or Liberation) is installed - run it again with internet access")
+            _HEADING[kind] = alt + (False,)
+    return _HEADING[kind]
 
 
 # --- the display list ----------------------------------------------------------
@@ -630,7 +946,7 @@ def render_png(items, box, out_w, path, bg=None, pad=0.0):
             size = max(1, round(it["size"] * k))
             key = (it["file"], size)
             if key not in fonts:
-                fonts[key] = ImageFont.truetype(os.path.join(FONT_DIR, it["file"]), size)
+                fonts[key] = ImageFont.truetype(it["file"], size)
             for ch, _, dx in it["glyphs"]:
                 if ch.strip():
                     dr.text(P(it["x"] + dx, it["y"]), ch, font=fonts[key], fill=fill, anchor="ls")
@@ -751,7 +1067,7 @@ def check_mark(mark, colors):
             if len(str(sh["char"])) not in (1, 2, 3):
                 fail(f"{where}.char is 1 to 3 characters")
             if sh.get("font", "heading") != "heading":
-                fail(f"{where}.font must be heading - only the heading font is bundled, so letters in a mark use it")
+                fail(f"{where}.font must be heading - letters in a mark are set in the heading font")
         if t == "polygon" and (not isinstance(sh["points"], list) or len(sh["points"]) < 3):
             fail(f"{where}.points needs at least 3 [x, y] pairs")
 
@@ -776,8 +1092,7 @@ def role_map(colors, variant):
 
 
 def mark_items(spec, cmap):
-    head = TYPE[spec["type"]][0]
-    body = TYPE[spec["type"]][1]
+    head = heading(spec["type"])
     items = []
     for i, sh in enumerate(spec["mark"]):
         fill = cmap.get(sh.get("fill")) if sh.get("fill") not in (None, "none") else None
@@ -815,7 +1130,7 @@ def wordmark_text(spec):
 
 def lockup_items(spec, cmap, mark):
     """Mark (scaled to height 100) beside the wordmark, cap height = half the mark."""
-    fam, file = TYPE[spec["type"]][0][:2]
+    fam, file = heading(spec["type"])[:2]
     f = font(file)
     text = wordmark_text(spec)
     check_glyphs(text, f, "name", fam)
@@ -837,7 +1152,7 @@ def lockup_items(spec, cmap, mark):
 
 def monogram_items(spec, colors):
     """Icon for a wordmark-only logo: the first letter on a primary rounded square."""
-    fam, file = TYPE[spec["type"]][0][:2]
+    fam, file = heading(spec["type"])[:2]
     f = font(file)
     p = colors["primary"]["hex"]
     on = max((colors["surface"]["hex"], colors["ink"]["hex"]), key=lambda c: contrast(c, p))
@@ -1353,16 +1668,9 @@ def rasterize_svg(svg_path, png_path, width):
 
 # --- the guide ---------------------------------------------------------------------
 
-def font_face(fam, file, weight):
-    with open(os.path.join(FONT_DIR, file), "rb") as f:
-        b64 = base64.b64encode(f.read()).decode()
-    return (f"@font-face{{font-family:'{fam}';font-weight:{weight};font-style:normal;"
-            f"src:url(data:font/ttf;base64,{b64}) format('truetype');}}")
-
-
 def google_url(head, body):
     fams = []
-    for fam, _, w, _, _ in (head, body):
+    for fam, _, w, _, _ in ((head[:5], body) if head[5] else (body,)):   # a system heading font isn't on Google
         q = fam.replace(" ", "+")
         if fam == body[0]:
             fams.append(f"family={q}:wght@400;600")
@@ -1378,7 +1686,7 @@ def inline_svg(svg):
 
 
 def build_guide(spec, colors, logos, pairs, button):
-    head, body = TYPE[spec["type"]]
+    head, body = heading(spec["type"]), TYPE[spec["type"]][1]
     title = spec["name"] or spec["about"][:1].upper() + spec["about"][1:]
     e = html.escape
     p, ink, surf = colors["primary"]["hex"], colors["ink"]["hex"], colors["surface"]["hex"]
@@ -1418,8 +1726,13 @@ def build_guide(spec, colors, logos, pairs, button):
     if spec["voice"]:
         voice = ('<section class="voice"><h2>Voice</h2><p class="words">'
                  + " · ".join(e(v) for v in spec["voice"]) + "</p></section>")
-    faces = font_face(head[0], head[1], head[2])
     hs = f"'{head[0]}', {head[4]}"
+    if head[5]:
+        fonts_line = (f"{head[0]}{'' if head[0] == body[0] else ' and ' + body[0]}, "
+                      "free from Google Fonts under the SIL Open Font License")
+    else:
+        fonts_line = (f"{head[0]}, a system font, and {body[0]}, free from Google Fonts under the "
+                      "SIL Open Font License")
     bs = f"'{body[0]}', {body[4]}"
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -1427,7 +1740,6 @@ def build_guide(spec, colors, logos, pairs, button):
 <link rel="stylesheet" href="{e(google_url(head, body))}">
 <title>{e(title)} brand guide</title>
 <style>
-{faces}
 :root{{--primary:{p};--ink:{ink};--surface:{surf};--line:color-mix(in srgb,{ink} 18%,{surf});}}
 *{{box-sizing:border-box;margin:0;padding:0}}
 body{{background:{surf};color:{ink};font:15px/1.5 {bs};-webkit-print-color-adjust:exact;print-color-adjust:exact}}
@@ -1478,7 +1790,7 @@ footer a{{color:inherit}}
 <div><h2>&nbsp;</h2><p style="font-size:18px">{e(about)}</p>
 <p class="spec">Body: <b>{body[0]} {body[3]}</b> - 16px on 1.5 line height</p></div></section>
 {voice}
-<footer>Fonts: {head[0]}{"" if head[0] == body[0] else " and " + body[0]}, free from Google Fonts under the SIL Open Font License. Colors and fonts as CSS: <code>colors.css</code>.</footer>
+<footer>Fonts: {fonts_line}. Colors and fonts as CSS: <code>colors.css</code>.</footer>
 </main></body></html>
 """
 
@@ -1504,13 +1816,17 @@ def wrap(f, text, size, width, max_lines):
 
 def build(spec, outdir, png_mode):
     colors = spec["colors"]
-    head, body = TYPE[spec["type"]]
-    # Only the heading font ships with the kit; everything the board sets in type uses it.
-    # The body font is named in the guide and the CSS and loads from Google Fonts there.
+    head, body = heading(spec["type"]), TYPE[spec["type"]][1]
+    # Everything the board sets in type uses the heading font. The body font is named in
+    # the guide and the CSS and loads from Google Fonts there.
     hf = bf = font(head[1])
     p, ink, surf = colors["primary"]["hex"], colors["ink"]["hex"], colors["surface"]["hex"]
     acc = colors.get("accent", {}).get("hex")
     notes = []
+    if not head[5]:
+        notes.append(f"{TYPE[spec['type']][0][0]} could not be downloaded from Google Fonts, so the logo, "
+                     f"board, guide and CSS use {head[0]} {head[3]}, a font installed here - run it again "
+                     f"with internet access to get {TYPE[spec['type']][0][0]}")
     pillow = png_mode != "none" and have_pillow()
     check_glyphs(spec["line"], hf, "line", head[0])
     check_glyphs(spec["about"], hf, "about", head[0])
@@ -1750,7 +2066,8 @@ def build(spec, outdir, png_mode):
     with open(os.path.join(outdir, "brand-guide.html"), "w", encoding="utf-8") as fh:
         fh.write(build_guide(spec, colors, logos, pairs, button))
     files.append("brand-guide.html")
-    css = [f"/* {title} - brand colors and fonts. Fonts are free on Google Fonts:",
+    css = [f"/* {title} - brand colors and fonts. "
+           + ("Fonts are free on Google Fonts:" if head[5] else f"{head[0]} is a system font; {body[0]} is free on Google Fonts:"),
            f"   @import url('{google_url(head, body)}'); */", ":root {"]
     for role in ROLES:
         if role in colors:

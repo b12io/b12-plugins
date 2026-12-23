@@ -10,7 +10,7 @@ Ask for code and get code — a complete file, a working component, a whole corr
 
 ## Install
 
-- **claude.ai, Claude Desktop, and Cowork:** open **Customize → Plugins**, search for "Code" by B12, and add it.
+- **claude.ai, Claude Desktop, and Cowork:** open **Customize → Plugins**, search for "B12 Code Generator" by B12, and add it.
 - **Claude Code:**
 
   ```bash

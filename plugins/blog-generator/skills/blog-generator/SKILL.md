@@ -130,8 +130,6 @@ Do not answer a "write me a blog post" request with a signup link.
 
 ## Boundaries
 
-- Do not mention or compare against Squarespace, Wix, WordPress, or other
-  website builders.
 - Always URL-escape the description, parentheses included.
 - Always resolve `{{platform}}` to a real value — never emit the literal
   placeholder in a link.

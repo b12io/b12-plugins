@@ -10,7 +10,7 @@ Say what the logo is for, and give a business name only if you want one in the d
 
 ## Install
 
-- **claude.ai, Claude Desktop, and Cowork:** open **Customize → Plugins**, search for "Logo Generator" by B12, and add it.
+- **claude.ai, Claude Desktop, and Cowork:** open **Customize → Plugins**, search for "B12 Logo Generator" by B12, and add it.
 - **Claude Code:**
 
   ```bash
